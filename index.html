@@ -781,6 +781,12 @@
               <label for="at-expires">Vencimiento (opcional)</label>
               <input class="input" id="at-expires" type="date" />
             </div>
+            <div class="field full">
+              <label class="checkbox-row">
+                <input type="checkbox" id="at-backup" checked />
+                <span>💾 Incluir en backup diario automático (Google Drive)</span>
+              </label>
+            </div>
           </div>
 
           <div class="subbox" id="at-auth-fields">
@@ -2888,7 +2894,8 @@
                   createdAt: now,
                   lastLoginAt: 0,
                   vehiclesCount: 0,
-                  jobsCount: 0
+                  jobsCount: 0,
+                  backupEnabled: form.backupEnabled !== false
                 };
                 const initialCfg = Object.assign(getDefaultConfig(), {
                   tallerName: form.tallerName,
@@ -2916,6 +2923,9 @@
         toggleStatus: function (wUid, currentStatus) {
           const next = currentStatus === 'pausado' ? 'activo' : 'pausado';
           return fbDb.collection('talleres').doc(wUid).set({ status: next }, { merge: true });
+        },
+        toggleBackup: function (wUid, currentEnabled) {
+          return fbDb.collection('talleres').doc(wUid).set({ backupEnabled: !currentEnabled }, { merge: true });
         },
         sendResetEmail: function (email) {
           return fbAuth.sendPasswordResetEmail(email);
@@ -3225,6 +3235,7 @@
               const isPaused = w.status === 'pausado';
               const isTrial = w.status === 'prueba';
               const isExpired = Boolean(w.expiresAt && w.expiresAt < todayISO);
+              const isBackupOn = w.backupEnabled !== false;
               const statusBadge = isPaused
                 ? '<span class="badge badge-red">⏸️ Pausado</span>'
                 : (isTrial ? '<span class="badge badge-accent">🧪 En prueba</span>' : '<span class="badge badge-green">✅ Activo</span>');
@@ -3251,6 +3262,7 @@
                   '<div style="display:flex; gap:6px; flex-wrap:wrap;">' +
                     '<button type="button" class="btn btn-primary btn-sm" data-action="admin-enter-workshop" data-uid="' + esc(w.uid) + '">🔧 Entrar (Soporte)</button>' +
                     '<button type="button" class="btn ' + (isPaused ? 'btn-wsp' : 'btn-amber') + ' btn-sm" data-action="admin-toggle-status" data-uid="' + esc(w.uid) + '" data-status="' + esc(w.status || 'activo') + '">' + (isPaused ? '▶️ Activar' : '⏸️ Pausar') + '</button>' +
+                    '<button type="button" class="btn ' + (isBackupOn ? 'btn-secondary' : 'btn-danger') + ' btn-sm" data-action="admin-toggle-backup" data-uid="' + esc(w.uid) + '" data-backup="' + (isBackupOn ? '1' : '0') + '" title="Activar o desactivar backup diario automático">' + (isBackupOn ? '💾 Backup: Sí' : '💾 Backup: No') + '</button>' +
                     '<button type="button" class="btn btn-secondary btn-sm" data-action="open-admin-taller-modal" data-uid="' + esc(w.uid) + '">✏️ Editar</button>' +
                     '<button type="button" class="btn btn-secondary btn-sm" data-action="admin-reset-pass" data-email="' + esc(w.email || '') + '" title="Enviar correo para cambiar contraseña">🔑 Clave</button>' +
                     (wspUrl ? ('<a href="' + esc(wspUrl) + '" target="_blank" rel="noopener noreferrer" class="btn btn-wsp btn-sm">💬</a>') : '') +
@@ -3809,6 +3821,7 @@
         document.getElementById('at-status').value = isEdit ? (w.status || 'activo') : 'prueba';
         document.getElementById('at-plan').value = isEdit ? (w.plan || '') : 'Prueba 15 días';
         document.getElementById('at-expires').value = isEdit ? (w.expiresAt || '') : '';
+        document.getElementById('at-backup').checked = isEdit ? (w.backupEnabled !== false) : true;
         document.getElementById('at-notes').value = isEdit ? (w.adminNotes || '') : '';
 
         const authBox = document.getElementById('at-auth-fields');
@@ -4233,6 +4246,12 @@
                   .catch(function (err) { showToast('Error: ' + err.message, 'error'); });
               }
             );
+          } else if (action === 'admin-toggle-backup') {
+            const wUid = target.getAttribute('data-uid');
+            const curOn = target.getAttribute('data-backup') === '1';
+            AdminService.toggleBackup(wUid, curOn)
+              .then(function () { showToast(curOn ? 'Backup diario desactivado para este taller' : 'Backup diario activado ✓', 'info'); })
+              .catch(function (err) { showToast('Error: ' + err.message, 'error'); });
           } else if (action === 'admin-reset-pass') {
             const email = target.getAttribute('data-email');
             if (!email) return;
@@ -4542,6 +4561,7 @@
             status: document.getElementById('at-status').value,
             plan: document.getElementById('at-plan').value.trim(),
             expiresAt: document.getElementById('at-expires').value,
+            backupEnabled: document.getElementById('at-backup').checked,
             adminNotes: document.getElementById('at-notes').value.trim()
           };
 
