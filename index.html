@@ -706,7 +706,10 @@
 
       <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; border-top:1px solid var(--border); padding-top:12px;">
         <button type="button" class="btn btn-ghost btn-sm" data-action="forgot-password">¿Olvidaste tu contraseña?</button>
-        <span style="font-size:12px; color:var(--text-muted);">v2.0 Cloud</span>
+        <span style="font-size:12px; color:var(--text-muted);">v2.1 Cloud</span>
+      </div>
+      <div id="login-install-wrap" class="hidden" style="border-top:1px solid var(--border); padding-top:12px;">
+        <button type="button" class="btn btn-secondary" data-action="install-pwa" style="width:100%;">📲 Instalar MecanicApp en este dispositivo</button>
       </div>
     </div>
   </div>
@@ -1273,40 +1276,40 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: CONFIRMACIÓN ==================== -->
-  <div class="modal-backdrop hidden" id="modal-confirm">
+  <!-- ==================== MODAL: INSTRUCCIONES INSTALACIÓN PWA ==================== -->
+  <div class="modal-backdrop hidden" id="modal-ios-install">
     <div class="modal-panel sm">
       <div class="modal-header">
-        <h3 class="modal-title" id="confirm-title">Confirmar acción</h3>
-        <button type="button" class="btn btn-ghost btn-sm" data-action="close-modal" data-modal="modal-confirm">✕</button>
+        <h3 class="modal-title" id="install-modal-title">📲 Instalar MecanicApp</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="close-modal" data-modal="modal-ios-install">✕</button>
       </div>
-      <div class="modal-body">
-        <p id="confirm-msg" style="margin:0; font-size:14px; color:var(--text-muted);"></p>
-      </div>
+      <div class="modal-body" id="install-modal-body"></div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-action="close-modal" data-modal="modal-confirm">Cancelar</button>
-        <button type="button" class="btn btn-danger" id="confirm-ok-btn">Confirmar</button>
+        <button type="button" class="btn btn-primary" data-action="close-modal" data-modal="modal-ios-install">Entendido</button>
       </div>
     </div>
   </div>
 
-  <!-- ==================== MODAL: INSTRUCCIONES iOS PWA ==================== -->
-  <div class="modal-backdrop hidden" id="modal-ios-install">
+  <!-- ==================== MODAL: ADMIN — ARCHIVOS PWA ==================== -->
+  <div class="modal-backdrop hidden" id="modal-pwa-files">
     <div class="modal-panel sm">
       <div class="modal-header">
-        <h3 class="modal-title">📲 Instalar MecanicApp en iPhone</h3>
-        <button type="button" class="btn btn-ghost btn-sm" data-action="close-modal" data-modal="modal-ios-install">✕</button>
+        <h3 class="modal-title">📲 Archivos PWA para GitHub Pages</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="close-modal" data-modal="modal-pwa-files">✕</button>
       </div>
       <div class="modal-body">
-        <p style="margin:0; font-size:14px;">Para instalar <strong>MecanicApp</strong> en tu pantalla de inicio desde Safari:</p>
-        <ol style="margin:0; padding-left:20px; font-size:14px; display:flex; flex-direction:column; gap:8px;">
-          <li>Tocá el botón <strong>Compartir</strong> (el cuadradito con la flecha hacia arriba en la barra inferior de Safari).</li>
-          <li>Deslizá hacia abajo y tocá <strong>"Agregar a inicio"</strong>.</li>
-          <li>Confirmá tocando <strong>Agregar</strong> arriba a la derecha.</li>
-        </ol>
+        <p style="margin:0; font-size:13px; color:var(--text-muted);">
+          Subí estos 4 archivos en la misma carpeta que tu <code>index.html</code> en GitHub Pages para que Android, iPhone y PC permitan instalar <strong>MecanicApp</strong> con su ícono oficial y pantalla completa.
+        </p>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" class="btn btn-secondary btn-sm" data-action="dl-manifest">⬇️ manifest.json</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="dl-sw">⬇️ sw.js</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="dl-icon-192">⬇️ icon-192.png</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="dl-icon-512">⬇️ icon-512.png</button>
+        </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-primary" data-action="close-modal" data-modal="modal-ios-install">Entendido</button>
+        <button type="button" class="btn btn-primary" data-action="close-modal" data-modal="modal-pwa-files">Cerrar</button>
       </div>
     </div>
   </div>
@@ -1318,7 +1321,7 @@
       /* =========================================================================
        * 1. CONFIGURACIÓN FIREBASE, SUPER ADMIN Y CONSTANTES
        * ========================================================================= */
-      const APP_VERSION = '2.0';
+      const APP_VERSION = '2.1';
       const SUPER_ADMIN_EMAIL = 'eduardorougier@gmail.com';
       const SUPPORT_PHONE = '0230 15 4698697';
 
@@ -2628,19 +2631,64 @@
         isStandalone: window.matchMedia('(display-mode: standalone)').matches || Boolean(window.navigator.standalone),
         init: function () {
           const self = this;
+          this.updateLoginInstallBtn();
           window.addEventListener('beforeinstallprompt', function (e) {
             e.preventDefault();
             self.deferredPrompt = e;
+            self.updateLoginInstallBtn();
             renderHeader();
           });
           window.addEventListener('appinstalled', function () {
             self.deferredPrompt = null;
             self.isStandalone = true;
+            self.updateLoginInstallBtn();
             renderHeader();
             showToast('¡MecanicApp instalada correctamente! ✓', 'success');
           });
           if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
             navigator.serviceWorker.register('./sw.js').catch(function () {});
+          }
+        },
+        updateLoginInstallBtn: function () {
+          const wrap = document.getElementById('login-install-wrap');
+          if (!wrap) return;
+          wrap.classList.toggle('hidden', this.isStandalone);
+        },
+        openInstallGuide: function () {
+          const titleEl = document.getElementById('install-modal-title');
+          const bodyEl = document.getElementById('install-modal-body');
+          if (!titleEl || !bodyEl) return;
+          if (this.isIOS) {
+            titleEl.textContent = '📲 Instalar MecanicApp en iPhone';
+            bodyEl.innerHTML =
+              '<p style="margin:0; font-size:14px;">Para instalar <strong>MecanicApp</strong> en tu pantalla de inicio desde Safari:</p>' +
+              '<ol style="margin:0; padding-left:20px; font-size:14px; display:flex; flex-direction:column; gap:8px;">' +
+                '<li>Asegurate de abrir el enlace en <strong>Safari</strong> (no desde el navegador interno de WhatsApp).</li>' +
+                '<li>Tocá el botón <strong>Compartir</strong> (el cuadradito con la flecha hacia arriba en la barra inferior).</li>' +
+                '<li>Deslizá hacia abajo y tocá <strong>"Agregar a inicio"</strong> → <strong>Agregar</strong>.</li>' +
+              '</ol>';
+          } else {
+            titleEl.textContent = '📲 Instalar MecanicApp';
+            bodyEl.innerHTML =
+              '<p style="margin:0; font-size:14px;">Para instalar <strong>MecanicApp</strong> como aplicación en tu celular o computadora:</p>' +
+              '<ol style="margin:0; padding-left:20px; font-size:14px; display:flex; flex-direction:column; gap:8px;">' +
+                '<li><strong>En Android (Chrome):</strong> tocá el menú <strong>⋮</strong> arriba a la derecha y elegí <strong>"Instalar aplicación"</strong> o <strong>"Agregar a la pantalla principal"</strong>.</li>' +
+                '<li><strong>En computadora (Chrome / Edge):</strong> tocá el ícono de instalar en el extremo derecho de la barra de direcciones o abrí el menú <strong>⋮ → Guardar y compartir → Instalar página como aplicación</strong>.</li>' +
+              '</ol>';
+          }
+          openModal('modal-ios-install');
+        },
+        triggerInstall: function () {
+          const self = this;
+          if (this.deferredPrompt) {
+            this.deferredPrompt.prompt();
+            this.deferredPrompt.userChoice.finally(function () {
+              self.deferredPrompt = null;
+              self.updateLoginInstallBtn();
+              renderHeader();
+            });
+          } else {
+            this.openInstallGuide();
           }
         },
         downloadTextFile: function (filename, content, mime) {
@@ -2653,6 +2701,64 @@
           a.click();
           document.body.removeChild(a);
           setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        },
+        downloadManifest: function () {
+          const manifest = {
+            name: 'MecanicApp',
+            short_name: 'MecanicApp',
+            description: 'Historia Clínica Vehicular y Gestión de Taller',
+            start_url: './index.html',
+            display: 'standalone',
+            background_color: '#0b0f14',
+            theme_color: '#0b0f14',
+            icons: [
+              { src: './icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+              { src: './icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+            ]
+          };
+          this.downloadTextFile('manifest.json', JSON.stringify(manifest, null, 2), 'application/manifest+json');
+          showToast('manifest.json descargado ✓', 'success');
+        },
+        downloadServiceWorker: function () {
+          const swCode = [
+            'const CACHE_NAME = "mecanicapp-v' + APP_VERSION + '";',
+            'self.addEventListener("install", (e) => { self.skipWaiting(); });',
+            'self.addEventListener("activate", (e) => {',
+            '  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))));',
+            '  self.clients.claim();',
+            '});',
+            'self.addEventListener("fetch", (e) => {',
+            '  const url = new URL(e.request.url);',
+            '  if (e.request.method !== "GET" || url.origin !== self.location.origin) return;',
+            '  e.respondWith(fetch(e.request).then((res) => {',
+            '    const clone = res.clone();',
+            '    caches.open(CACHE_NAME).then((c) => c.put(e.request, clone));',
+            '    return res;',
+            '  }).catch(() => caches.match(e.request)));',
+            '});'
+          ].join('\n');
+          this.downloadTextFile('sw.js', swCode, 'application/javascript');
+          showToast('sw.js descargado ✓', 'success');
+        },
+        downloadIconPng: function (size) {
+          const img = new Image();
+          const svgBlob = new Blob([OFFICIAL_LOGO_SVG], { type: 'image/svg+xml;charset=utf-8' });
+          const url = URL.createObjectURL(svgBlob);
+          img.onload = function () {
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            canvas.getContext('2d').drawImage(img, 0, 0, size, size);
+            URL.revokeObjectURL(url);
+            const a = document.createElement('a');
+            a.href = canvas.toDataURL('image/png');
+            a.download = 'icon-' + size + '.png';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            showToast('icon-' + size + '.png descargado ✓', 'success');
+          };
+          img.src = url;
         }
       };
 
@@ -2727,8 +2833,8 @@
 
         let installBtnHtml = '';
         if (!PWAManager.isStandalone) {
-          if (PWAManager.deferredPrompt) installBtnHtml = '<button type="button" class="btn btn-primary btn-sm" data-action="install-pwa">📲 Instalar</button>';
-          else if (PWAManager.isIOS) installBtnHtml = '<button type="button" class="btn btn-secondary btn-sm" data-action="show-ios-install">📲 Instalar</button>';
+          const btnCls = PWAManager.deferredPrompt ? 'btn-primary' : 'btn-secondary';
+          installBtnHtml = '<button type="button" class="btn ' + btnCls + ' btn-sm" data-action="install-pwa">📲 Instalar</button>';
         }
 
         el.innerHTML =
@@ -2780,6 +2886,7 @@
               '<input id="search-admin-workshops" type="search" placeholder="Buscar taller por nombre, dueño, email o nota..." value="' + esc(UIState.adminSearch) + '" />' +
             '</div>' +
             '<div style="display:flex; gap:8px; flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-action="show-pwa-files">📲 Archivos PWA</button>' +
               '<button type="button" class="btn btn-secondary btn-sm" data-action="show-firestore-rules">🔒 Reglas Firestore</button>' +
               '<button type="button" class="btn btn-primary" data-action="open-admin-taller-modal">+ Nuevo Taller</button>' +
             '</div>' +
@@ -3744,6 +3851,16 @@
           } else if (action === 'show-firestore-rules') {
             document.getElementById('firestore-rules-pre').textContent = FIRESTORE_RULES_CODE;
             openModal('modal-firestore-rules');
+          } else if (action === 'show-pwa-files') {
+            openModal('modal-pwa-files');
+          } else if (action === 'dl-manifest') {
+            PWAManager.downloadManifest();
+          } else if (action === 'dl-sw') {
+            PWAManager.downloadServiceWorker();
+          } else if (action === 'dl-icon-192') {
+            PWAManager.downloadIconPng(192);
+          } else if (action === 'dl-icon-512') {
+            PWAManager.downloadIconPng(512);
           } else if (action === 'copy-firestore-rules') {
             copyToClipboard(FIRESTORE_RULES_CODE);
             showToast('Reglas de Firestore copiadas ✓', 'success');
@@ -3932,15 +4049,9 @@
             PWAManager.downloadTextFile('mecanicapp-respaldo-' + toISODate(new Date()) + '.json', JSON.stringify(exportObj, null, 2), 'application/json');
             showToast('Respaldo JSON descargado ✓', 'success');
           } else if (action === 'show-ios-install') {
-            openModal('modal-ios-install');
+            PWAManager.openInstallGuide();
           } else if (action === 'install-pwa') {
-            if (PWAManager.deferredPrompt) {
-              PWAManager.deferredPrompt.prompt();
-              PWAManager.deferredPrompt.userChoice.finally(function () {
-                PWAManager.deferredPrompt = null;
-                renderHeader();
-              });
-            }
+            PWAManager.triggerInstall();
           }
         });
 
