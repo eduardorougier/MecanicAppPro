@@ -1276,6 +1276,23 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: CONFIRMACIÓN ==================== -->
+  <div class="modal-backdrop hidden" id="modal-confirm">
+    <div class="modal-panel sm">
+      <div class="modal-header">
+        <h3 class="modal-title" id="confirm-title">Confirmar acción</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="close-modal" data-modal="modal-confirm">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-msg" style="margin:0; font-size:14px; color:var(--text-muted);"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-action="close-modal" data-modal="modal-confirm">Cancelar</button>
+        <button type="button" class="btn btn-danger" id="confirm-ok-btn">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: INSTRUCCIONES INSTALACIÓN PWA ==================== -->
   <div class="modal-backdrop hidden" id="modal-ios-install">
     <div class="modal-panel sm">
@@ -1423,6 +1440,7 @@
         selectedVehicleId: null,
         detailFilter: 'all',
         searchQuery: '',
+        vehicleListMode: 'none',
         adminSearch: '',
         adminFilter: 'all',
         incomeYear: String(new Date().getFullYear()),
@@ -1695,6 +1713,8 @@
       }
 
       function downloadPdfDoc(doc, filename, toastMsg) {
+        let inIframe = false;
+        try { inIframe = window.self !== window.top; } catch (e) { inIframe = true; }
         try {
           const blob = doc.output('blob');
           const url = URL.createObjectURL(blob);
@@ -1705,11 +1725,19 @@
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
-          setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+          if (inIframe) {
+            window.open(url, '_blank', 'noopener');
+          }
+          setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
         } catch (e) {
           doc.save(filename);
         }
-        showToast(toastMsg || ('PDF descargado: ' + filename), 'success');
+        showToast(
+          inIframe
+            ? 'PDF generado (la vista previa bloquea descargas; en GitHub Pages descarga directo)'
+            : (toastMsg || ('PDF descargado: ' + filename)),
+          inIframe ? 'info' : 'success'
+        );
       }
 
       function downloadPresupuestoPDF(v, pr, cfg) {
@@ -2188,6 +2216,292 @@
 
         const safePeriod = isFullYear ? UIState.incomeYear : (UIState.incomeYear + '-' + UIState.incomeMonth);
         downloadPdfDoc(doc, 'Resumen_Ingresos_' + safePeriod + '.pdf', 'Resumen PDF exportado ✓');
+      }
+
+      function downloadHistoriaClinicaPDF(v, cfg) {
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+          showToast('Necesitás conexión a internet para generar el PDF', 'error');
+          return;
+        }
+        const jsPDF = window.jspdf.jsPDF;
+        const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+        const pageW = doc.internal.pageSize.getWidth();
+        const pageH = doc.internal.pageSize.getHeight();
+        const margin = 14;
+        const contentW = pageW - margin * 2;
+        const taller = (cfg && cfg.tallerName) ? cfg.tallerName : 'MecanicApp';
+        const plateText = formatPlateText(v.patente) || 'SIN PATENTE';
+        const pal = ACCENT_PALETTES[(cfg && cfg.accent) || 'petroleo'] || ACCENT_PALETTES.petroleo;
+        const accentRgb = hexToRgb(pal.main, [0, 95, 115]);
+        const accentLightRgb = hexToRgb(pal.textDark, [94, 234, 212]);
+
+        function ensureSpace(needed) {
+          if (y + needed > pageH - 20) {
+            doc.addPage();
+            y = 18;
+          }
+        }
+
+        // Encabezado con formato del taller, logo y color seleccionado
+        doc.setFillColor(15, 23, 42);
+        doc.rect(0, 0, pageW, 36, 'F');
+        doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+        doc.rect(0, 36, pageW, 2.5, 'F');
+
+        let titleX = margin;
+        if (cfg && cfg.logoDataUrl) {
+          try {
+            const props = doc.getImageProperties(cfg.logoDataUrl);
+            const fmt = (props && props.fileType) ? props.fileType : (cfg.logoDataUrl.indexOf('image/png') >= 0 ? 'PNG' : 'JPEG');
+            const boxSize = 23;
+            let drawW = boxSize, drawH = boxSize;
+            if (props && props.width && props.height) {
+              const ratio = props.width / props.height;
+              if (ratio >= 1) drawH = boxSize / ratio; else drawW = boxSize * ratio;
+            }
+            doc.addImage(cfg.logoDataUrl, fmt, margin + (boxSize - drawW) / 2, 6.5 + (boxSize - drawH) / 2, drawW, drawH);
+            titleX = margin + boxSize + 5;
+          } catch (e) {}
+        }
+
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(17);
+        doc.text(taller, titleX, 15);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(203, 213, 225);
+        let subY = 21;
+        if (cfg && cfg.tallerPhone) { doc.text('Tel / WhatsApp: ' + cfg.tallerPhone, titleX, subY); subY += 4.8; }
+        if (cfg && cfg.tallerAddress) { doc.text(cfg.tallerAddress, titleX, subY); }
+
+        doc.setTextColor(accentLightRgb[0], accentLightRgb[1], accentLightRgb[2]);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(13.5);
+        doc.text('HISTORIA CLÍNICA', pageW - margin, 14, { align: 'right' });
+        doc.setTextColor(241, 245, 249);
+        doc.setFontSize(11);
+        doc.text(plateText, pageW - margin, 21, { align: 'right' });
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(203, 213, 225);
+        doc.text('Emitido: ' + formatDateAR(toISODate(new Date())), pageW - margin, 26.5, { align: 'right' });
+
+        // Ficha del cliente y del vehículo
+        const jobs = Array.isArray(v.jobs) ? v.jobs : [];
+        const pends = Array.isArray(v.pendientes) ? v.pendientes : [];
+        const totalSpent = jobs.reduce(function (s, j) { return s + (Number(j.costo) || 0); }, 0);
+
+        let y = 45;
+        doc.setFillColor(241, 245, 249);
+        doc.roundedRect(margin, y, contentW, 29, 3, 3, 'F');
+        doc.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.text('DATOS DEL CLIENTE', margin + 4, y + 6.5);
+        doc.text('DATOS DEL VEHÍCULO', margin + contentW / 2 + 4, y + 6.5);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(51, 65, 85);
+        doc.text('Dueño: ' + (v.dueno || '—'), margin + 4, y + 13);
+        doc.text('Teléfono: ' + (v.telefono || '—'), margin + 4, y + 18.5);
+        if (v.ownerEmail) doc.text('Email: ' + v.ownerEmail, margin + 4, y + 24);
+
+        const vehDesc = [v.marca, v.modelo, v.anio ? ('(' + v.anio + ')') : ''].filter(Boolean).join(' ') || '—';
+        doc.text('Vehículo: ' + vehDesc, margin + contentW / 2 + 4, y + 13);
+        doc.text('Patente: ' + plateText + '   |   Km actual: ' + (v.km ? (formatNumber(v.km) + ' km') : '—'), margin + contentW / 2 + 4, y + 18.5);
+        doc.text('Trabajos registrados: ' + jobs.length + (totalSpent > 0 ? ('   |   Total invertido: ' + formatMoney(totalSpent)) : ''), margin + contentW / 2 + 4, y + 24);
+        y += 34;
+
+        if (v.notas) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9);
+          doc.setTextColor(15, 23, 42);
+          doc.text('Notas del vehículo:', margin, y);
+          y += 4.5;
+          doc.setFont('helvetica', 'normal');
+          doc.setTextColor(71, 85, 105);
+          const notasLines = doc.splitTextToSize(v.notas, contentW);
+          doc.text(notasLines, margin, y);
+          y += notasLines.length * 4.5 + 5;
+        }
+
+        // Reparaciones pendientes (si existen)
+        if (pends.length) {
+          ensureSpace(18);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(10.5);
+          doc.setTextColor(180, 83, 9);
+          doc.text('Reparaciones pendientes (' + pends.length + ')', margin, y);
+          y += 5;
+          pends.forEach(function (p) {
+            const pText = '• ' + (p.descripcion || '') + ' (anotado ' + formatDateAR(p.fecha) + (Number(p.costo) > 0 ? (', est. ' + formatMoney(p.costo)) : '') + ')';
+            const pLines = doc.splitTextToSize(pText, contentW - 4);
+            ensureSpace(pLines.length * 4.5 + 3);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9);
+            doc.setTextColor(51, 65, 85);
+            doc.text(pLines, margin + 2, y);
+            y += pLines.length * 4.5 + 2;
+          });
+          y += 4;
+        }
+
+        // Historial cronológico de trabajos
+        ensureSpace(16);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(15, 23, 42);
+        doc.text('Detalle de trabajos realizados (' + jobs.length + ')', margin, y);
+        y += 5;
+
+        if (!jobs.length) {
+          doc.setFont('helvetica', 'italic');
+          doc.setFontSize(9.5);
+          doc.setTextColor(100, 116, 139);
+          doc.text('No se registraron trabajos en la historia clínica de este vehículo.', margin, y + 4);
+        } else {
+          jobs.forEach(function (j) {
+            const tipos = [];
+            if (j.hasService) tipos.push('Service');
+            if (j.hasRepair) tipos.push('Reparación');
+            const totalCosto = Number(j.costo) || 0;
+            const pagos = Array.isArray(j.pagos) ? j.pagos : [];
+            const totalPagado = pagos.reduce(function (s, p) { return s + (Number(p.monto) || 0); }, 0);
+            const saldo = Math.max(0, totalCosto - totalPagado);
+            const reps = Array.isArray(j.repuestos) ? j.repuestos : [];
+
+            ensureSpace(24);
+
+            // Cabecera del trabajo
+            doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+            doc.roundedRect(margin, y, contentW, 7.5, 1.5, 1.5, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9);
+            const leftHdr = formatDateAR(j.fecha) + (j.km ? ('  ·  ' + formatNumber(j.km) + ' km') : '') + (tipos.length ? ('  ·  ' + tipos.join(' + ')) : '');
+            doc.text(leftHdr, margin + 3, y + 5.1);
+            if (totalCosto > 0) {
+              const payTag = saldo === 0 ? 'Saldado' : ('Saldo: ' + formatMoney(saldo));
+              doc.text(formatMoney(totalCosto) + ' (' + payTag + ')', pageW - margin - 3, y + 5.1, { align: 'right' });
+            }
+            y += 11.5;
+
+            doc.setFontSize(8.8);
+            doc.setTextColor(30, 41, 59);
+
+            if (j.hasService) {
+              if (j.aceite) {
+                const l = doc.splitTextToSize('Aceite: ' + j.aceite, contentW - 4);
+                ensureSpace(l.length * 4.3 + 2);
+                doc.setFont('helvetica', 'normal');
+                doc.text(l, margin + 2, y);
+                y += l.length * 4.3 + 1;
+              }
+              if (Array.isArray(j.filtros) && j.filtros.length) {
+                const l = doc.splitTextToSize('Filtros cambiados: ' + j.filtros.join(', '), contentW - 4);
+                ensureSpace(l.length * 4.3 + 2);
+                doc.setFont('helvetica', 'normal');
+                doc.text(l, margin + 2, y);
+                y += l.length * 4.3 + 1;
+              }
+              if (j.proxKm || j.proxFecha) {
+                const nextParts = [];
+                if (j.proxKm) nextParts.push(formatNumber(j.proxKm) + ' km');
+                if (j.proxFecha) nextParts.push(formatDateAR(j.proxFecha));
+                ensureSpace(6);
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+                doc.text('Próximo service: ' + nextParts.join(' o '), margin + 2, y);
+                doc.setTextColor(30, 41, 59);
+                y += 5;
+              }
+            }
+
+            if (j.hasRepair) {
+              if (j.repTitulo) {
+                const l = doc.splitTextToSize('Trabajo: ' + j.repTitulo, contentW - 4);
+                ensureSpace(l.length * 4.3 + 2);
+                doc.setFont('helvetica', 'bold');
+                doc.text(l, margin + 2, y);
+                y += l.length * 4.3 + 1;
+              }
+              if (j.repDetalle) {
+                const l = doc.splitTextToSize('Detalle: ' + j.repDetalle, contentW - 4);
+                ensureSpace(l.length * 4.3 + 2);
+                doc.setFont('helvetica', 'normal');
+                doc.setTextColor(71, 85, 105);
+                doc.text(l, margin + 2, y);
+                doc.setTextColor(30, 41, 59);
+                y += l.length * 4.3 + 1;
+              }
+              if (j.repGarantia) {
+                ensureSpace(6);
+                doc.setFont('helvetica', 'normal');
+                doc.setTextColor(4, 120, 87);
+                doc.text('Garantía: ' + j.repGarantia, margin + 2, y);
+                doc.setTextColor(30, 41, 59);
+                y += 4.8;
+              }
+            }
+
+            if (reps.length) {
+              ensureSpace(6);
+              doc.setFont('helvetica', 'bold');
+              doc.text('Repuestos:', margin + 2, y);
+              y += 4.5;
+              doc.setFont('helvetica', 'normal');
+              reps.forEach(function (rp) {
+                const rpLines = doc.splitTextToSize('• ' + (rp.nombre || 'Repuesto'), contentW - 35);
+                ensureSpace(rpLines.length * 4.2 + 2);
+                doc.text(rpLines, margin + 5, y);
+                if (Number(rp.costo) > 0) {
+                  doc.text(formatMoney(rp.costo), pageW - margin - 3, y, { align: 'right' });
+                }
+                y += rpLines.length * 4.2 + 0.8;
+              });
+            }
+
+            if (Number(j.manoObra) > 0) {
+              ensureSpace(5.5);
+              doc.setFont('helvetica', 'normal');
+              doc.text('Mano de obra:', margin + 2, y);
+              doc.text(formatMoney(j.manoObra), pageW - margin - 3, y, { align: 'right' });
+              y += 4.8;
+            }
+
+            if (j.notaCliente) {
+              const l = doc.splitTextToSize('Nota: ' + j.notaCliente, contentW - 4);
+              ensureSpace(l.length * 4.3 + 2);
+              doc.setFont('helvetica', 'italic');
+              doc.setTextColor(100, 116, 139);
+              doc.text(l, margin + 2, y);
+              doc.setTextColor(30, 41, 59);
+              y += l.length * 4.3 + 1;
+            }
+
+            doc.setDrawColor(226, 232, 240);
+            doc.line(margin, y + 1.5, pageW - margin, y + 1.5);
+            y += 6;
+          });
+        }
+
+        // Pie de página numerado
+        const totalPages = doc.getNumberOfPages();
+        for (let p = 1; p <= totalPages; p++) {
+          doc.setPage(p);
+          doc.setDrawColor(226, 232, 240);
+          doc.line(margin, pageH - 13, pageW - margin, pageH - 13);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(100, 116, 139);
+          doc.text(taller + ' · Historia Clínica Vehicular (' + plateText + ')', margin, pageH - 8);
+          doc.text('Página ' + p + ' de ' + totalPages, pageW - margin, pageH - 8, { align: 'right' });
+        }
+
+        const safePlate = plateText.replace(/\s+/g, '');
+        downloadPdfDoc(doc, 'Historia_Clinica_' + safePlate + '_' + toISODate(new Date()) + '.pdf', 'Historia clínica PDF exportada ✓');
       }
 
       /* =========================================================================
@@ -2952,18 +3266,40 @@
       /* =========================================================================
        * 10. RENDERIZADO: VEHÍCULOS, DETALLE, TURNOS, INGRESOS Y MI TALLER
        * ========================================================================= */
+      function getVehicleDebt(v) {
+        return (Array.isArray(v.jobs) ? v.jobs : []).reduce(function (sum, j) {
+          const total = Number(j.costo) || 0;
+          const pagado = (Array.isArray(j.pagos) ? j.pagos : []).reduce(function (s, p) { return s + (Number(p.monto) || 0); }, 0);
+          return sum + Math.max(0, total - pagado);
+        }, 0);
+      }
+
       function renderVehiclesGridHTML(vehicles, query) {
         const q = String(query || '').trim().toLowerCase();
+        const mode = UIState.vehicleListMode || 'none';
+
+        if (!q && mode === 'none') {
+          return '<div class="empty-state">' +
+            '<div style="font-size:32px; margin-bottom:8px;">🔍</div>' +
+            '<div style="font-weight:700; color:var(--text);">Buscá un vehículo para empezar</div>' +
+            '<div style="font-size:13px; margin-top:4px;">Escribí una patente, dueño, marca o modelo en el buscador, o elegí <strong>Todos</strong> o <strong>Con deuda</strong>.</div>' +
+          '</div>';
+        }
+
         const filtered = (vehicles || []).filter(function (v) {
+          if (mode === 'debt' && getVehicleDebt(v) <= 0) return false;
           if (!q) return true;
           const hay = [v.patente, v.marca, v.modelo, v.dueno, v.telefono, v.anio].join(' ').toLowerCase();
           return hay.indexOf(q) >= 0;
         });
 
         if (!filtered.length) {
+          const emptyTitle = q
+            ? ('No encontramos vehículos con "' + esc(q) + '"')
+            : (mode === 'debt' ? 'No hay vehículos con deuda pendiente' : 'Todavía no hay vehículos cargados');
           return '<div class="empty-state">' +
             '<div style="font-size:32px; margin-bottom:8px;">🚗</div>' +
-            '<div style="font-weight:700; color:var(--text);">' + (q ? 'No encontramos vehículos con "' + esc(q) + '"' : 'Todavía no hay vehículos cargados') + '</div>' +
+            '<div style="font-weight:700; color:var(--text);">' + emptyTitle + '</div>' +
             '<div style="font-size:13px; margin-top:4px;">Tocá <strong>+ Nuevo Vehículo</strong> para abrir la primera historia clínica (o importá un respaldo JSON en Mi Taller).</div>' +
           '</div>';
         }
@@ -2972,11 +3308,7 @@
           const jobs = Array.isArray(v.jobs) ? v.jobs : [];
           const pends = Array.isArray(v.pendientes) ? v.pendientes : [];
           const lastJob = jobs[0] || null;
-          const vehicleDebt = jobs.reduce(function (sum, j) {
-            const total = Number(j.costo) || 0;
-            const pagado = (Array.isArray(j.pagos) ? j.pagos : []).reduce(function (s, p) { return s + (Number(p.monto) || 0); }, 0);
-            return sum + Math.max(0, total - pagado);
-          }, 0);
+          const vehicleDebt = getVehicleDebt(v);
           return '<div class="vehicle-card' + (vehicleDebt > 0 ? ' has-debt' : '') + '" data-action="open-detail" data-id="' + esc(v.id) + '">' +
             '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">' +
               '<span class="' + getPlateBadgeClass(v.patente) + '">' + esc(formatPlateText(v.patente) || 'SIN PATENTE') + '</span>' +
@@ -3004,6 +3336,7 @@
           return acc + (v.jobs || []).filter(function (j) { return String(j.fecha || '').slice(0, 7) === currentMonth; }).length;
         }, 0);
         const upcomingTurnos = (AppState.turnos || []).filter(function (t) { return !t.done && t.fecha >= today; }).length;
+        const debtCount = AppState.vehicles.reduce(function (acc, v) { return acc + (getVehicleDebt(v) > 0 ? 1 : 0); }, 0);
 
         return '' +
           '<div class="stats-grid">' +
@@ -3017,6 +3350,10 @@
               '<input id="search-vehicles" type="search" placeholder="Buscar por patente, dueño, marca o modelo..." value="' + esc(UIState.searchQuery) + '" />' +
             '</div>' +
             '<button type="button" class="btn btn-primary" data-action="open-vehicle-modal">+ Nuevo Vehículo</button>' +
+          '</div>' +
+          '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">' +
+            '<button type="button" class="btn btn-sm ' + (UIState.vehicleListMode === 'all' ? 'btn-primary' : 'btn-secondary') + '" data-action="set-vehicle-mode" data-mode="all">🚗 Todos (' + AppState.vehicles.length + ')</button>' +
+            '<button type="button" class="btn btn-sm ' + (UIState.vehicleListMode === 'debt' ? 'btn-primary' : 'btn-secondary') + '" data-action="set-vehicle-mode" data-mode="debt">💵 Con deuda (' + debtCount + ')</button>' +
           '</div>' +
           '<div id="vehicles-grid-wrap">' + renderVehiclesGridHTML(AppState.vehicles, UIState.searchQuery) + '</div>';
       }
@@ -3042,6 +3379,7 @@
           '<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:14px;">' +
             '<button type="button" class="btn btn-secondary btn-sm" data-action="back-to-list">← Volver a Vehículos</button>' +
             '<div style="display:flex; gap:8px; flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-action="export-historia-pdf" data-id="' + esc(v.id) + '">📄 Exportar PDF</button>' +
               '<button type="button" class="btn btn-secondary btn-sm" data-action="open-vehicle-modal" data-id="' + esc(v.id) + '">✏️ Editar ficha</button>' +
               '<button type="button" class="btn btn-danger btn-sm" data-action="delete-vehicle" data-id="' + esc(v.id) + '">🗑️ Eliminar</button>' +
             '</div>' +
@@ -3848,6 +4186,10 @@
           } else if (action === 'admin-filter') {
             UIState.adminFilter = target.getAttribute('data-filter') || 'all';
             renderAll();
+          } else if (action === 'set-vehicle-mode') {
+            const mode = target.getAttribute('data-mode') || 'none';
+            UIState.vehicleListMode = (UIState.vehicleListMode === mode) ? 'none' : mode;
+            renderAll();
           } else if (action === 'show-firestore-rules') {
             document.getElementById('firestore-rules-pre').textContent = FIRESTORE_RULES_CODE;
             openModal('modal-firestore-rules');
@@ -3978,6 +4320,9 @@
             if (v && pr) downloadPresupuestoPDF(v, pr, DataService.getConfig());
           } else if (action === 'export-ingresos-pdf') {
             downloadIngresosPDF();
+          } else if (action === 'export-historia-pdf') {
+            const v = DataService.getVehicleById(target.getAttribute('data-id'));
+            if (v) downloadHistoriaClinicaPDF(v, DataService.getConfig());
           } else if (action === 'remove-dyn-row') {
             const row = target.closest('.dyn-row, .dyn-row-pago');
             if (row && row.parentNode) row.parentNode.removeChild(row);
